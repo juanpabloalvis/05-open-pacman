@@ -13,6 +13,9 @@ const OPPOSITE = { left: 'right', right: 'left', up: 'down', down: 'up' };
 const PACMAN_SPEED = 0.125; // 1/8 celda/frame -> alinea cada 8 frames
 const GHOST_SPEED = 0.1;    // 1/10 celda/frame
 
+const EXIT_COLS = [ 13, 14 ]; // columnas de la puerta de la pen
+const EXIT_ROW = 11;          // primera fila fuera de la pen
+
 // Crea una partida nueva. Copia MAZE (pristino) a game.grid para poder comer
 // dots sin destruir el original, y reiniciar.
 function createGame() {
@@ -43,6 +46,7 @@ function createGame() {
       speed: GHOST_SPEED,
       kind: g.kind,
       bias: g.bias,
+      exiting: true, // nace en la pen: sale por ruta forzada (SPEC 02)
     } ) ),
   };
 }
@@ -131,8 +135,27 @@ function greedyDir( game, g, choices ) {
   return best;
 }
 
+// Direccion forzada para salir de la pen: horizontal hacia la columna de
+// puerta mas cercana y luego arriba hasta EXIT_ROW.
+function exitDir( g ) {
+  const tx = Math.round( g.x );
+  if ( tx < EXIT_COLS[ 0 ] ) return 'right';
+  if ( tx > EXIT_COLS[ EXIT_COLS.length - 1 ] ) return 'left';
+  return 'up';
+}
+
 function decideGhost( game, g ) {
   const grid = game.grid;
+
+  if ( g.exiting ) {
+    if ( Math.round( g.y ) <= EXIT_ROW ) {
+      // Ya esta fuera: retoma su IA normal desde este mismo cruce.
+      g.exiting = false;
+    } else {
+      g.dir = exitDir( g );
+      return;
+    }
+  }
 
   const options = Object.keys( DIRS ).filter(
     ( dir ) => dir !== OPPOSITE[ g.dir ] && canMove( grid, g.x, g.y, dir, 'ghost' )
@@ -177,6 +200,7 @@ function resetPositions( game ) {
     g.x = GHOST_STARTS[ i ].x;
     g.y = GHOST_STARTS[ i ].y;
     g.dir = 'up';
+    g.exiting = true; // vuelve a la pen: repite la salida inmediata
   } );
 }
 
