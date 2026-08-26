@@ -70,10 +70,13 @@ function drawDots( ctx, grid ) {
   ctx.fillStyle = DOT_COLOR;
   for ( let y = 0; y < grid.length; y++ ) {
     for ( let x = 0; x < grid[ 0 ].length; x++ ) {
-      if ( grid[ y ][ x ] !== 2 ) continue;
+      const v = grid[ y ][ x ];
+      if ( v !== 2 && v !== 4 ) continue;
       const { cx, cy } = cellCenter( x, y );
+      // Pellet grande (4): radio mayor que el dot normal.
+      const r = v === 4 ? 7 : 2.5;
       ctx.beginPath();
-      ctx.arc( cx, cy, 2.5, 0, Math.PI * 2 );
+      ctx.arc( cx, cy, r, 0, Math.PI * 2 );
       ctx.fill();
     }
   }
@@ -146,6 +149,14 @@ function drawHUD( ctx, game, W ) {
 
 const GHOST_COLORS = [ '#ff0000', '#00ffff', '#ffb8ff', '#ffb852' ];
 
+// Color del fantasma segun el modo asustado (game.frightTimer).
+// Azul durante el modo; parpadeo azul/blanco en los ultimos ~2 s.
+function ghostColor( game, i ) {
+  if ( game.frightTimer <= 0 ) return GHOST_COLORS[ i ] || '#ff0000';
+  const flash = game.frightTimer <= 120 && Math.floor( game.frightTimer / 10 ) % 2 === 1;
+  return flash ? '#ffffff' : '#2121de';
+}
+
 function draw( ctx, game, frame ) {
   const grid = game.grid;
   const W = grid[ 0 ].length;
@@ -158,7 +169,7 @@ function draw( ctx, game, frame ) {
   drawDoor( ctx, grid );
   drawDots( ctx, grid );
   drawPacman( ctx, game.pacman, frame );
-  game.ghosts.forEach( ( g, i ) => drawGhost( ctx, g, GHOST_COLORS[ i ] || '#ff0000' ) );
+  game.ghosts.forEach( ( g, i ) => drawGhost( ctx, g, ghostColor( game, i ) ) );
   drawHUD( ctx, game, W );
 }
 
