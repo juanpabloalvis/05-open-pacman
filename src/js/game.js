@@ -16,6 +16,10 @@ const GHOST_SPEED = 0.1;    // 1/10 celda/frame
 const EXIT_COLS = [ 13, 14 ]; // columnas de la puerta de la pen
 const EXIT_ROW = 11;          // primera fila fuera de la pen
 
+const FRIGHT_FRAMES = 360;    // modo asustado: ~6 s a 60 fps
+const FRIGHT_WARN = 120;      // ultimos ~2 s: parpadeo
+const GHOST_BASE_POINTS = 200; // se duplica por fantasma comido en el modo
+
 // Crea una partida nueva. Copia MAZE (pristino) a game.grid para poder comer
 // dots sin destruir el original, y reiniciar.
 function createGame() {
@@ -24,13 +28,16 @@ function createGame() {
   grid[ PACMAN_START.y ][ PACMAN_START.x ] = 0;
 
   let dots = 0;
-  for ( const row of grid ) for ( const v of row ) if ( v === 2 ) dots++;
+  // Contador unico de victoria: dots (2) y pellets grandes (4).
+  for ( const row of grid ) for ( const v of row ) if ( v === 2 || v === 4 ) dots++;
 
   return {
     state: 'start',
     score: 0,
     lives: 3,
     dotsRemaining: dots,
+    frightTimer: 0,  // frames restantes de modo asustado
+    ghostsEaten: 0,  // cadena de puntos dentro del modo actual
     grid,
     pacman: {
       x: PACMAN_START.x,
@@ -99,10 +106,17 @@ function movePacman( game ) {
       p.dir = p.nextDir;
       p.nextDir = null;
     }
-    // Comer dot.
-    if ( grid[ p.y ][ p.x ] === 2 ) {
+    // Comer dot o pellet grande.
+    if ( grid[ p.y ][ p.x ] === 2 || grid[ p.y ][ p.x ] === 4 ) {
+      if ( grid[ p.y ][ p.x ] === 4 ) {
+        // Pellet: +50 y activa modo asustado con cadena de puntos nueva.
+        game.score += 50;
+        game.frightTimer = FRIGHT_FRAMES;
+        game.ghostsEaten = 0;
+      } else {
+        game.score += 10;
+      }
       grid[ p.y ][ p.x ] = 0;
-      game.score += 10;
       game.dotsRemaining--;
     }
     // Si no puede seguir, se detiene en la celda.
@@ -163,7 +177,10 @@ function decideGhost( game, g ) {
   // Sin salida (callejon): permitir el giro de 180.
   const choices = options.length ? options : [ '' + OPPOSITE[ g.dir ] ];
 
-  if ( g.kind === 'hunter' ) {
+  if ( game.frightTimer > 0 ) {
+    // Asustado: huida arcade, eleccion aleatoria sin personalidad.
+    g.dir = choices[ Math.floor( Math.random() * choices.length ) ];
+  } else if ( g.kind === 'hunter' ) {
     g.dir = greedyDir( game, g, choices );
   } else if ( Math.random() < g.bias ) {
     // Random sesgado: con probabilidad bias se acerca; si no, aleatorio.
@@ -208,20 +225,41 @@ function collides( a, b ) {
   return Math.abs( a.x - b.x ) < 0.5 && Math.abs( a.y - b.y ) < 0.5;
 }
 
+// Devuelve un fantasma comido a su spawn de la pen para que re-salga
+// por la puerta con el mecanismo de SPEC 02.
+function respawnGhost( game, i ) {
+  const g = game.ghosts[ i ];
+  g.x = GHOST_STARTS[ i ].x;
+  g.y = GHOST_STARTS[ i ].y;
+  g.dir = 'up';
+  g.exiting = true;
+}
+
 function update( game ) {
+  if ( game.frightTimer > 0 ) game.frightTimer--;
+
   movePacman( game );
   game.ghosts.forEach( ( g ) => moveGhost( game, g ) );
 
-  for ( const g of game.ghosts ) {
-    if ( collides( game.pacman, g ) ) {
-      game.lives--;
-      if ( game.lives <= 0 ) {
-        game.state = 'lost';
-        return;
-      }
-      resetPositions( game );
-      break;
+  for ( let i = 0; i < game.ghosts.length; i++ ) {
+    const g = game.ghosts[ i ];
+    if ( !collides( game.pacman, g ) ) continue;
+    if ( game.frightTimer > 0 && !g.exiting ) {
+      // Fantasma asustado: Pac-Man se lo come (cadena 200/400/800/1600)
+      // y el fantasma reaparece en la pen sin costar vidas.
+      const idx = Math.min( game.ghostsEaten, 3 );
+      game.score += GHOST_BASE_POINTS * Math.pow( 2, idx );
+      game.ghostsEaten++;
+      respawnGhost( game, i );
+      continue;
     }
+    game.lives--;
+    if ( game.lives <= 0 ) {
+      game.state = 'lost';
+      return;
+    }
+    resetPositions( game );
+    break;
   }
 
   if ( game.dotsRemaining <= 0 ) game.state = 'won';
